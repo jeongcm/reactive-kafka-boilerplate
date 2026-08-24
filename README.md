@@ -1,4 +1,4 @@
-# Reactive Kafka Producer
+# Reactive Kafka Boilerplate
 
 메시지를 HTTP로 받아 Reactor Kafka를 통해 Kafka 레코드 한 건을 발행하는 Spring WebFlux 함수형 API입니다. Kafka 프로듀서가 브로커의 승인 메타데이터를 수신한 후에만 `201 Created`를 반환합니다. 이 프로젝트는 소규모 헥사고날 아키텍처 기반 프로듀서 예제이며, Kafka Consumer, 영구 저장소 구현, 인증 및 배포 설정은 포함하지 않습니다.
 
