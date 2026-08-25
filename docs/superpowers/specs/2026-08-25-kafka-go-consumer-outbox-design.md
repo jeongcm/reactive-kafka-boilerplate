@@ -1,20 +1,20 @@
-# Kafka Go Producer and Reactive Consumer Outbox Design
+# Go and Reactive Kafka Consumer Outbox Performance Design
 
 ## Goal
 
-Build a Go producer with the same HTTP-to-Kafka behavior as the Kotlin producer, then extend the Kotlin application with an effectively-once MySQL consumer, a transactional `db.message` result event, and an independent `outbox-events` publisher.
+Build equivalent Go and Kotlin HTTP-to-Kafka producers and MySQL-persisting consumers, including transactional `db.message` result publication and independent `outbox-events` publishers, so their end-to-end asynchronous processing performance can be compared under the same delivery guarantees.
 
 ## Scope
 
 ### Included
 
-- A Go HTTP producer in `/Users/macbong/workspace/kafka-go`
+- A Go HTTP producer and consumer in `/Users/macbong/workspace/kafka-go`
 - The same `POST /api/v1/messages` contract in Go and Kotlin
 - A shared JSON event envelope containing a stable `eventId`
 - Spring Boot downgrade from 4.1.0 to 3.5.16
 - Jackson 3 to Jackson 2 migration required by Spring Boot 3.5
-- Reactor Kafka input consumer
-- R2DBC MySQL persistence
+- Reactor Kafka and Confluent Go input consumers
+- R2DBC MySQL persistence in Kotlin and `database/sql` MySQL persistence in Go
 - Atomic insertion of original message and outbox record
 - Unique constraints on source data and outbox source event IDs
 - Kafka-transactional publication to `db.message` together with input offset commit
@@ -22,6 +22,7 @@ Build a Go producer with the same HTTP-to-Kafka behavior as the Kotlin producer,
 - Database migrations
 - Korean comments for non-obvious transaction and idempotency decisions
 - Unit, integration, transaction, and compatibility tests
+- A repeatable end-to-end benchmark that measures HTTP-to-`db.message` processing
 - Korean README updates in both projects
 
 ### Excluded
@@ -95,7 +96,7 @@ Topic default: `outbox-events`
 }
 ```
 
-## Go Producer
+## Go Application
 
 ### Package Structure
 
@@ -104,13 +105,23 @@ kafka-go
 ├── cmd/server/main.go
 ├── internal/domain/message.go
 ├── internal/application
-│   ├── port.go
-│   └── service.go
+│   ├── producer_service.go
+│   ├── persist_service.go
+│   └── outbox_service.go
 ├── internal/adapter/http
 │   ├── handler.go
 │   └── response.go
-├── internal/adapter/kafka/publisher.go
+├── internal/adapter/kafka
+│   ├── producer.go
+│   ├── consumer.go
+│   ├── transactional_result_publisher.go
+│   └── outbox_publisher.go
+├── internal/adapter/mysql
+│   ├── message_repository.go
+│   ├── outbox_repository.go
+│   └── transaction.go
 ├── internal/config/config.go
+├── migrations/001_create_message_and_outbox.sql
 ├── go.mod
 └── README.md
 ```
@@ -118,15 +129,29 @@ kafka-go
 ### Behavior
 
 - Use the standard `net/http` router.
-- Use `github.com/segmentio/kafka-go` for Kafka publication.
+- Use `github.com/confluentinc/confluent-kafka-go/v2/kafka` for Kafka production, consumption, and transactions.
+- Confluent Go is selected because its high-level API supports `BeginTransaction`, `SendOffsetsToTransaction`, and `CommitTransaction`, allowing result publication and consumed offsets to share one Kafka transaction.
+- The client wraps native `librdkafka` through CGO. README benchmark interpretation and a concise Korean configuration comment must state that measured Go results include `librdkafka` behavior and are not a pure comparison of Go code against the JVM.
 - Generate the UUID and UTC timestamp in the application service.
 - Serialize `MessageEvent` as JSON.
 - Set the Kafka record key to the request key.
 - Configure required acknowledgements for all replicas and idempotent-safe synchronous publication behavior supported by the library.
-- Return `201 Created` only after `WriteMessages` succeeds.
-- Return the same success fields as Kotlin: `eventId`, `topic`, `partition`, and `offset`. Wrap a synchronous `kafka.Writer` with its `Completion` callback, correlate each message through `WriterData`, and return the broker-populated partition and offset. The wrapper must be concurrency-safe and must not fabricate metadata when completion fails or is missing.
+- Return `201 Created` only after the Confluent delivery report confirms broker acknowledgement.
+- Return the same success fields as Kotlin: `eventId`, `topic`, `partition`, and `offset`. Correlate each request with its delivery report and never fabricate metadata when delivery fails or is missing.
 - Return a stable common JSON error envelope.
 - Use dependency injection around a publisher interface so HTTP and application behavior are tested without Kafka.
+
+### Go Consumer Flow
+
+1. Disable automatic offset commits and consume only `read_committed` records from `reactive-messages`.
+2. Validate and deserialize `MessageEvent`.
+3. In one MySQL transaction, insert the message and its outbox row.
+4. Treat a verified unique-key replay as an already-persisted success.
+5. After the MySQL commit, begin a Kafka transaction and publish `MessagePersistedEvent` to `db.message`.
+6. Pass the next consumed offset and current consumer-group metadata to `SendOffsetsToTransaction`.
+7. Call `CommitTransaction`; on a Kafka error requiring abort, call `AbortTransaction` and allow the input to be redelivered.
+
+The Go application also runs an independent polling Outbox Publisher with the same states, retry limit, ordering, and at-least-once duplicate window as the Kotlin application.
 
 ## Kotlin Producer Changes
 
@@ -231,7 +256,7 @@ Flyway runs versioned schema migrations through the MySQL JDBC driver at startup
 5. On failure, increment `retry_count`, retain a sanitized `last_error`, and return the row to `PENDING` until the configured retry limit.
 6. Rows that exceed the retry limit transition to `FAILED` for operator intervention.
 
-The relay is at-least-once. Downstream deduplication by event ID is required.
+Both Go and Kotlin relays are at-least-once. Downstream deduplication by event ID is required.
 
 ## Configuration
 
@@ -248,7 +273,7 @@ OUTBOX_BATCH_SIZE=100
 OUTBOX_MAX_RETRIES=10
 ```
 
-Kafka transactional IDs must be unique per running instance. An instance identifier is appended to the configured prefix.
+Kafka transactional IDs must be unique per running instance. Each implementation has a distinct consumer group and transactional-ID prefix during isolated benchmark runs, and an instance identifier is appended to the configured prefix.
 
 ## Error Handling
 
@@ -278,7 +303,11 @@ Comments must not restate simple syntax or annotate every line.
 
 - Application service event generation and validation
 - HTTP success/error contracts with `httptest`
-- Kafka publisher mapping using an injected writer abstraction
+- Kafka producer mapping and delivery-report correlation through an injected abstraction
+- MySQL Testcontainers integration for atomic message and outbox inserts
+- Rollback and verified duplicate replay tests
+- Kafka transaction integration proving `db.message` and the consumed offset commit or abort together
+- Outbox success, retry, and duplicate-window tests
 - Configuration validation
 - `go test ./...`, `go vet ./...`, and `go build ./...`
 
@@ -295,6 +324,18 @@ Comments must not restate simple syntax or annotate every line.
 - Full Gradle build
 
 Tests must not connect to the user's home Kafka or MySQL services.
+
+## Performance Comparison
+
+The main comparison target is the complete asynchronous path:
+
+```text
+HTTP accepted -> reactive-messages -> consumer -> MySQL message + outbox commit -> db.message visible
+```
+
+Run Go and Kotlin separately against the same Kafka and MySQL versions with identical topic partition counts, replication factor, payload distribution, producer acknowledgements, consumer batch size, transaction batch size, database schema and indexes, connection-pool limits, retry policy, and host resource limits. Warm up each implementation before recording multiple fixed-duration runs.
+
+Record throughput, HTTP p50/p95/p99 latency, end-to-end p50/p95/p99 latency, consumer lag, MySQL rows per second, CPU, resident memory, runtime GC metrics, Kafka transaction abort/retry counts, and duplicate/replay counts. The report must explicitly state that Go uses Confluent Go backed by native `librdkafka` through CGO, while Kotlin uses Reactor Kafka backed by the Java Kafka client. Results therefore compare deployable application stacks under equivalent guarantees, not language runtimes in isolation.
 
 ## Documentation and Repository Handling
 
