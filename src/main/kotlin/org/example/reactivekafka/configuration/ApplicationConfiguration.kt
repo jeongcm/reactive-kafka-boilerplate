@@ -1,5 +1,6 @@
 package org.example.reactivekafka.configuration
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.example.reactivekafka.adapter.output.kafka.ReactorKafkaMessagePublisher
 import org.example.reactivekafka.adapter.input.web.handler.MessageHandler
 import org.example.reactivekafka.application.port.input.PublishMessageUseCase
@@ -17,8 +18,9 @@ class ApplicationConfiguration {
     @Bean
     fun messagePublisher(
         sender: KafkaSender<String, String>,
+        objectMapper: ObjectMapper,
         properties: KafkaProducerProperties,
-    ): MessagePublisher = ReactorKafkaMessagePublisher(sender, properties.topic)
+    ): MessagePublisher = ReactorKafkaMessagePublisher(sender, objectMapper, properties.topic)
 
     @Bean
     fun publishMessageUseCase(publisher: MessagePublisher): PublishMessageUseCase =

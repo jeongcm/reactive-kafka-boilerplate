@@ -1,5 +1,6 @@
 package org.example.reactivekafka.adapter.input.web.handler
 
+import com.fasterxml.jackson.databind.json.JsonMapper
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -8,7 +9,6 @@ import org.junit.jupiter.api.Test
 import org.springframework.mock.web.reactive.function.server.MockServerRequest
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
-import tools.jackson.databind.json.JsonMapper
 
 class MessageHandlerTest {
     private val useCase = mockk<PublishMessageUseCase>()

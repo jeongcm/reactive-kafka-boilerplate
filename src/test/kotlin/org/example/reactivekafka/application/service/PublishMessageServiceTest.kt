@@ -11,10 +11,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertEquals
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 class PublishMessageServiceTest {
     private val publisher = mockk<MessagePublisher>()
-    private val service = PublishMessageService(publisher)
+    private val occurredAt = Instant.parse("2026-08-25T01:02:03.456Z")
+    private val service = PublishMessageService(publisher, Clock.fixed(occurredAt, ZoneOffset.UTC))
 
     @Test
     fun `creates an event id and delegates publication`() {
@@ -34,6 +38,7 @@ class PublishMessageServiceTest {
 
         assertEquals("customer-1", message.captured.key)
         assertEquals("hello", message.captured.payload)
+        assertEquals(occurredAt, message.captured.occurredAt)
         verify(exactly = 1) { publisher.publish(any()) }
     }
 }

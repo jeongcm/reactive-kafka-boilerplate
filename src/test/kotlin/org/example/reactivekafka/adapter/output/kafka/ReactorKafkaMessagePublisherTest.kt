@@ -1,5 +1,9 @@
 package org.example.reactivekafka.adapter.output.kafka
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -7,19 +11,26 @@ import org.apache.kafka.clients.producer.RecordMetadata
 import org.apache.kafka.common.TopicPartition
 import org.example.reactivekafka.application.exception.MessagePublicationException
 import org.example.reactivekafka.domain.message.Message
+import org.example.reactivekafka.domain.message.PublishResult
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertSame
+import reactor.core.publisher.Mono
 import reactor.core.publisher.Flux
 import reactor.kafka.sender.KafkaSender
 import reactor.kafka.sender.SenderRecord
 import reactor.kafka.sender.SenderResult
 import reactor.test.StepVerifier
+import java.time.Instant
 import java.util.UUID
 
 class ReactorKafkaMessagePublisherTest {
     private val sender = mockk<KafkaSender<String, String>>()
-    private val publisher = ReactorKafkaMessagePublisher(sender, "messages")
+    private val objectMapper = jacksonObjectMapper()
+        .registerModule(JavaTimeModule())
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val publisher = ReactorKafkaMessagePublisher(sender, objectMapper, "reactive-messages")
 
     @Test
     fun `maps acknowledged record metadata and correlation id to publish result`() {
@@ -32,7 +43,7 @@ class ReactorKafkaMessagePublisherTest {
             RecordMetadata(TopicPartition("broker-topic", 2), 9L, 0, 0L, 0, 0)
         every { sender.send<UUID>(capture(record)) } returns Flux.just(senderResult)
 
-        StepVerifier.create(publisher.publish(Message(eventId, "customer-1", "hello")))
+        StepVerifier.create(publisher.publish(Message(eventId, "customer-1", "hello", OCCURRED_AT)))
             .assertNext { result ->
                 assertEquals(eventId, result.eventId)
                 assertEquals("broker-topic", result.topic)
@@ -43,9 +54,12 @@ class ReactorKafkaMessagePublisherTest {
 
         StepVerifier.create(Flux.from(record.captured))
             .assertNext { sent ->
-                assertEquals("messages", sent.topic())
+                assertEquals("reactive-messages", sent.topic())
                 assertEquals("customer-1", sent.key())
-                assertEquals("hello", sent.value())
+                assertEquals(
+                    """{"eventId":"$eventId","key":"customer-1","payload":"hello","occurredAt":"2026-08-25T01:02:03.456Z"}""",
+                    sent.value(),
+                )
                 assertEquals(eventId, sent.correlationMetadata())
             }
             .verifyComplete()
@@ -59,7 +73,7 @@ class ReactorKafkaMessagePublisherTest {
         every { senderResult.exception() } returns cause
         every { sender.send<UUID>(any()) } returns Flux.just(senderResult)
 
-        StepVerifier.create(publisher.publish(Message(eventId, "key", "payload")))
+        StepVerifier.create(publisher.publish(Message(eventId, "key", "payload", OCCURRED_AT)))
             .expectErrorSatisfies { error ->
                 val publicationError = error as MessagePublicationException
                 assertEquals(eventId, publicationError.eventId)
@@ -74,12 +88,38 @@ class ReactorKafkaMessagePublisherTest {
         val cause = IllegalStateException("connection failed")
         every { sender.send<UUID>(any()) } returns Flux.error(cause)
 
-        StepVerifier.create(publisher.publish(Message(eventId, "key", "payload")))
+        StepVerifier.create(publisher.publish(Message(eventId, "key", "payload", OCCURRED_AT)))
             .expectErrorSatisfies { error ->
                 val publicationError = error as MessagePublicationException
                 assertEquals(eventId, publicationError.eventId)
                 assertSame(cause, publicationError.cause)
             }
             .verify()
+    }
+
+    @Test
+    fun `serialization failure is deferred and mapped to a reactive publication error`() {
+        val eventId = UUID.fromString("ae14328f-42a8-4a81-9249-7aa7620c1400")
+        val cause = IllegalArgumentException("serialization failed")
+        val failingObjectMapper = object : ObjectMapper() {
+            override fun writeValueAsString(value: Any?): String = throw cause
+        }
+        val failingPublisher = ReactorKafkaMessagePublisher(sender, failingObjectMapper, "reactive-messages")
+
+        val publication = assertDoesNotThrow<Mono<PublishResult>> {
+            failingPublisher.publish(Message(eventId, "key", "payload", OCCURRED_AT))
+        }
+
+        StepVerifier.create(publication)
+            .expectErrorSatisfies { error ->
+                val publicationError = error as MessagePublicationException
+                assertEquals(eventId, publicationError.eventId)
+                assertSame(cause, publicationError.cause)
+            }
+            .verify()
+    }
+
+    private companion object {
+        val OCCURRED_AT: Instant = Instant.parse("2026-08-25T01:02:03.456Z")
     }
 }

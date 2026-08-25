@@ -1,5 +1,6 @@
 package org.example.reactivekafka.adapter.input.web.error
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.example.reactivekafka.application.exception.MessagePublicationException
 import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
@@ -14,7 +15,6 @@ import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.ServerWebInputException
 import org.springframework.web.server.WebExceptionHandler
 import reactor.core.publisher.Mono
-import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 @Component

@@ -1,5 +1,7 @@
 package org.example.reactivekafka.adapter.input.web.error
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.example.reactivekafka.application.exception.MessagePublicationException
 import org.example.reactivekafka.application.port.input.PublishMessageUseCase
 import org.example.reactivekafka.domain.message.PublishResult
@@ -18,13 +20,10 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.reactive.server.WebTestClient
 import reactor.core.publisher.Mono
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @SpringBootTest(
     properties = [
-        "spring.r2dbc.url=r2dbc:mysql://localhost:3306/reactive_kafka",
         "app.kafka.producer.bootstrap-servers=localhost:9092",
     ],
 )
@@ -196,11 +195,11 @@ class MessageErrorIntegrationTest {
         message: String,
         path: String = "/api/v1/messages",
     ) {
-        assertEquals(setOf("timestamp", "status", "code", "message", "path"), body.propertyNames().toSet())
-        assertTrue(body["timestamp"].stringValue().isNotBlank())
+        assertEquals(setOf("timestamp", "status", "code", "message", "path"), body.fieldNames().asSequence().toSet())
+        assertTrue(body["timestamp"].textValue().isNotBlank())
         assertEquals(status, body["status"].asInt())
-        assertEquals(code, body["code"].stringValue())
-        assertEquals(message, body["message"].stringValue())
-        assertEquals(path, body["path"].stringValue())
+        assertEquals(code, body["code"].textValue())
+        assertEquals(message, body["message"].textValue())
+        assertEquals(path, body["path"].textValue())
     }
 }

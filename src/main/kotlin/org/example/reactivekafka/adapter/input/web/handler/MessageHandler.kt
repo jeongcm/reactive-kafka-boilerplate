@@ -1,5 +1,6 @@
 package org.example.reactivekafka.adapter.input.web.handler
 
+import com.fasterxml.jackson.databind.JsonNode
 import org.example.reactivekafka.adapter.input.web.dto.PublishMessageRequest
 import org.example.reactivekafka.adapter.input.web.dto.PublishMessageResponse
 import org.example.reactivekafka.adapter.input.web.error.InvalidMessageRequestException
@@ -9,7 +10,6 @@ import org.springframework.http.MediaType
 import org.springframework.web.reactive.function.server.ServerRequest
 import org.springframework.web.reactive.function.server.ServerResponse
 import reactor.core.publisher.Mono
-import tools.jackson.databind.JsonNode
 
 class MessageHandler(
     private val useCase: PublishMessageUseCase,
@@ -35,10 +35,10 @@ class MessageHandler(
     private fun requireTextRequest(body: JsonNode): PublishMessageRequest {
         val key = body.get("key")
         val payload = body.get("payload")
-        if (!body.isObject || key == null || payload == null || !key.isString || !payload.isString) {
+        if (!body.isObject || key == null || payload == null || !key.isTextual || !payload.isTextual) {
             throw InvalidMessageRequestException()
         }
 
-        return PublishMessageRequest(key.stringValue(), payload.stringValue())
+        return PublishMessageRequest(key.textValue(), payload.textValue())
     }
 }

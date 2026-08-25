@@ -1,5 +1,9 @@
 package org.example.reactivekafka.adapter.input.web.error
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import org.example.reactivekafka.application.exception.MessagePublicationException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -11,12 +15,13 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.web.ErrorResponseException
 import reactor.test.StepVerifier
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
 
 class GlobalErrorWebExceptionHandlerTest {
-    private val objectMapper = JsonMapper()
+    private val objectMapper = JsonMapper.builder()
+        .addModule(JavaTimeModule())
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .build()
     private val handler = GlobalErrorWebExceptionHandler(objectMapper)
 
     @Test
@@ -107,11 +112,11 @@ class GlobalErrorWebExceptionHandlerTest {
         code: String,
         message: String,
     ) {
-        assertEquals(setOf("timestamp", "status", "code", "message", "path"), body.propertyNames().asSequence().toSet())
-        assertTrue(body["timestamp"].stringValue().isNotBlank())
+        assertEquals(setOf("timestamp", "status", "code", "message", "path"), body.fieldNames().asSequence().toSet())
+        assertTrue(body["timestamp"].textValue().isNotBlank())
         assertEquals(status, body["status"].asInt())
-        assertEquals(code, body["code"].stringValue())
-        assertEquals(message, body["message"].stringValue())
-        assertEquals("/api/v1/messages", body["path"].stringValue())
+        assertEquals(code, body["code"].textValue())
+        assertEquals(message, body["message"].textValue())
+        assertEquals("/api/v1/messages", body["path"].textValue())
     }
 }
