@@ -128,7 +128,7 @@ kafka-go
 
 ### 동작
 
-- 표준 `net/http` Router를 사용한다.
+- HTTP Adapter에는 Gin을 사용한다. Gin Handler는 Application Port만 호출하며 Kafka나 MySQL 구현에 직접 의존하지 않는다.
 - Kafka 생산, 소비 및 트랜잭션에는 `github.com/confluentinc/confluent-kafka-go/v2/kafka`를 사용한다.
 - Confluent Go는 고수준 API로 `BeginTransaction`, `SendOffsetsToTransaction`, `CommitTransaction`을 제공하므로 저장 결과 이벤트 발행과 소비 Offset을 하나의 Kafka 트랜잭션에 포함할 수 있다.
 - 이 클라이언트는 CGO를 통해 네이티브 `librdkafka`를 사용한다. README의 벤치마크 해석 부분과 설정 코드의 간결한 한국어 주석에 Go 측 측정 결과가 `librdkafka`의 동작을 포함하며, 순수한 Go 코드와 JVM의 비교가 아니라는 점을 명시한다.
@@ -256,7 +256,7 @@ Flyway는 애플리케이션 시작 시 MySQL JDBC Driver를 통해 버전이 �
 5. 실패하면 `retry_count`를 증가시키고 민감정보를 제거한 `last_error`를 기록한 뒤, 설정된 재시도 한도까지 레코드를 `PENDING`으로 되돌린다.
 6. 재시도 한도를 초과한 레코드는 운영자가 확인할 수 있도록 `FAILED`로 변경한다.
 
-Go와 Kotlin의 Outbox Relay는 모두 적어도 한 번 처리 방식이다. 후속 Consumer는 이벤트 ID로 중복을 제거해야 한다.
+Go와 Kotlin의 Outbox Relay는 유한 횟수로 재시도한다. Kafka 발행 확인과 DB 상태 변경 사이에서는 중복이 발생할 수 있으므로 후속 Consumer는 이벤트 ID로 중복을 제거해야 한다. 재시도 한도를 초과한 `FAILED` 이벤트는 운영자가 재처리해야 하므로 모든 이벤트의 최소 1회 전달을 자동으로 보장하지 않는다.
 
 ## 설정
 
@@ -338,7 +338,7 @@ Go와 Kotlin을 각각 실행하고 동일한 Kafka 및 MySQL 버전을 사용�
 
 처리량, HTTP p50/p95/p99 지연시간, 종단 간 p50/p95/p99 지연시간, Consumer Lag, 초당 MySQL 저장 레코드 수, CPU, 상주 메모리, Runtime GC 지표, Kafka 트랜잭션 Abort 및 재시도 횟수, 중복 및 재처리 횟수를 기록한다.
 
-성능 보고서에는 Go가 CGO를 통해 네이티브 `librdkafka`를 사용하는 Confluent Go 기반이며, Kotlin은 Java Kafka Client 기반의 Reactor Kafka를 사용한다는 점을 명시한다. 따라서 이 결과는 언어 Runtime만 따로 비교하는 것이 아니라 동일한 전달 보장을 제공하는 실제 배포 가능한 애플리케이션 Stack을 비교한다.
+성능 보고서에는 Go가 Gin, Goroutine 및 `database/sql` Connection Pool과 CGO 기반 네이티브 `librdkafka`를 사용하고, Kotlin은 WebFlux, R2DBC 및 Java Kafka Client 기반 Reactor Kafka를 사용한다는 점을 명시한다. 따라서 이 결과는 동일한 Non-blocking I/O 모델이나 언어 Runtime만 따로 비교하는 것이 아니라, 동일한 전달 보장을 제공하는 실제 배포 가능한 애플리케이션 Stack을 비교한다.
 
 ## 문서화 및 저장소 처리
 

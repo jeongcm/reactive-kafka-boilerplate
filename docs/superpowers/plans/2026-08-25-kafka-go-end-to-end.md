@@ -6,13 +6,14 @@
 
 **Architecture:** Domain과 Application은 Kafka·MySQL을 모르는 순수 Go 코드로 유지하고, HTTP·Confluent Kafka·MySQL을 `internal/adapter` 아래의 Adapter로 둔다. MySQL 트랜잭션은 원본 메시지와 Outbox를 함께 저장하며, 별도의 Kafka 트랜잭션은 `db.message` 발행과 입력 Offset을 함께 Commit한다.
 
-**Tech Stack:** Go 1.26, `net/http`, `confluent-kafka-go/v2`, `go-sql-driver/mysql`, JSON, MySQL 8, Testcontainers Go
+**Tech Stack:** Go 1.26, Gin, `confluent-kafka-go/v2`, `database/sql`, `go-sql-driver/mysql`, JSON, MySQL 8, Testcontainers Go
 
 **Spec:** `docs/superpowers/specs/2026-08-25-kafka-go-consumer-outbox-design.md`
 
 ## 전역 제약사항
 
 - Kafka Client는 `github.com/confluentinc/confluent-kafka-go/v2/kafka`만 사용한다.
+- HTTP Adapter는 Gin을 사용하고, MySQL Adapter는 GORM 없이 `database/sql`을 사용한다.
 - Avro와 Schema Registry는 이번 범위에서 제외하고 JSON을 사용한다.
 - 입력 Topic은 `reactive-messages`, 저장 결과 Topic은 `db.message`, Outbox Topic은 `outbox-events`다.
 - MySQL 원본 메시지와 Outbox 레코드는 하나의 데이터베이스 트랜잭션으로 저장한다.
