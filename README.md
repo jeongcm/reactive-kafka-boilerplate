@@ -1,6 +1,6 @@
 # Reactive Kafka Boilerplate
 
-메시지를 HTTP로 받아 Reactor Kafka를 통해 Kafka 레코드 한 건을 발행하는 Spring WebFlux 함수형 API입니다. Kafka 프로듀서가 브로커의 승인 메타데이터를 수신한 후에만 `201 Created`를 반환합니다. 이 프로젝트는 소규모 헥사고날 아키텍처 기반 프로듀서 예제이며, Kafka Consumer, 영구 저장소 구현, 인증 및 배포 설정은 포함하지 않습니다.
+메시지를 HTTP로 받아 Reactor Kafka를 통해 Kafka 레코드 한 건을 발행하는 Spring WebFlux 함수형 API입니다. Kafka 프로듀서가 브로커의 승인 메타데이터를 수신한 후에만 `201 Created`를 반환합니다. Consumer를 활성화하면 수신 메시지와 Outbox 이벤트를 MySQL에 하나의 R2DBC 트랜잭션으로 저장합니다.
 
 ## 아키텍처
 
@@ -8,30 +8,37 @@
 org.example.reactivekafka
 ├── domain/message
 │   ├── Message.kt
-│   └── PublishResult.kt
+│   ├── MessageEvent.kt
+│   ├── MessagePersistedEvent.kt
+│   └── OutboxEvent.kt
 ├── application
-│   ├── exception/MessagePublicationException.kt
+│   ├── exception
 │   ├── port
-│   │   ├── input/PublishMessageUseCase.kt
-│   │   └── output/MessagePublisher.kt
-│   └── service/PublishMessageService.kt
+│   │   ├── input
+│   │   └── output
+│   └── service
 ├── adapter
 │   ├── input/web
 │   │   ├── dto
 │   │   ├── error
 │   │   ├── handler
 │   │   └── route
-│   └── output/kafka/ReactorKafkaMessagePublisher.kt
+│   └── output
+│       ├── kafka/ReactorKafkaMessagePublisher.kt
+│       └── mysql/R2dbcConsumedMessageTransaction.kt
 └── configuration
     ├── ApplicationConfiguration.kt
     ├── KafkaProducerConfiguration.kt
-    └── KafkaProducerProperties.kt
+    ├── KafkaProducerProperties.kt
+    ├── MysqlConfiguration.kt
+    └── MysqlProperties.kt
 ```
 
 Port를 중심으로 의존성이 내부를 향하도록 구성했습니다.
 
 ```text
 Web adapter -> input port -> application service -> output port <- Kafka adapter
+Kafka consumer -> input port -> application service -> output port <- R2DBC MySQL adapter
 ```
 
 Domain과 Application 계층은 HTTP 또는 Kafka Client 타입에 의존하지 않습니다. Spring Configuration이 Adapter와 Port를 연결합니다.
@@ -40,7 +47,7 @@ Domain과 Application 계층은 HTTP 또는 Kafka Client 타입에 의존하지 
 
 - Java 21
 - 접근 가능한 Kafka Broker와 발행 대상 Topic
-- 현재 버전에서는 MySQL이 선택 사항입니다. 향후 작업을 위한 R2DBC 설정만 있으며 Repository, Schema, Database 작업 및 Outbox는 아직 구현하지 않았습니다.
+- Consumer를 사용할 경우 접근 가능한 MySQL 8 이상
 
 ## 환경변수
 
@@ -52,11 +59,12 @@ Domain과 Application 계층은 HTTP 또는 Kafka Client 타입에 의존하지 
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka Bootstrap Broker 주소 |
 | `KAFKA_TOPIC` | `reactive-messages` | 메시지를 발행할 Topic |
 | `KAFKA_CLIENT_ID` | `reactive-kafka-producer` | Kafka Producer Client ID |
-| `R2DBC_URL` | `r2dbc:mysql://localhost:3306/reactive_kafka` | 향후 사용할 MySQL R2DBC 연결 URL |
-| `R2DBC_USERNAME` | `reactive_kafka` | 향후 사용할 MySQL 사용자 이름 |
-| `R2DBC_PASSWORD` | `reactive_kafka` | 향후 사용할 MySQL 비밀번호 |
+| `APP_CONSUMER_ENABLED` | `false` | `true`일 때 MySQL Consumer 저장 구성을 활성화 |
+| `APP_MYSQL_URL` | 없음 | `r2dbc:mysql://host:port/database` 형식의 MySQL R2DBC URL |
+| `APP_MYSQL_USERNAME` | 없음 | MySQL 사용자 이름 |
+| `APP_MYSQL_PASSWORD` | 없음 | MySQL 비밀번호 |
 
-R2DBC 값은 로컬 개발용 기본값일 뿐입니다. 실제 환경의 인증 정보는 환경변수로 주입하세요. 현재 Producer 전용 범위에서는 연결 정보만 설정하며 실제로 사용하지 않습니다.
+Consumer를 활성화할 때는 `APP_MYSQL_URL`, `APP_MYSQL_USERNAME`, `APP_MYSQL_PASSWORD`를 모두 지정해야 합니다. `src/main/resources/application.yaml`의 주석 처리된 `spring.r2dbc` 블록은 Consumer 구성에 사용하지 않습니다.
 
 Kafka Bootstrap Server, Topic 및 Client ID는 빈 값일 수 없으며, 설정 바인딩 과정에서 빈 값이 발견되면 애플리케이션 시작에 실패합니다. 문자열 Serializer, `acks=all` 및 Producer Idempotence는 `KafkaProducerConfiguration`에 고정된 안전 설정이므로 환경변수로 변경할 수 없습니다.
 
@@ -71,6 +79,16 @@ export KAFKA_TOPIC=reactive-messages
 ```
 
 Kafka는 Bootstrap 연결 이후 `advertised.listeners`에 설정된 주소를 클라이언트에 반환합니다. 해당 주소도 이 애플리케이션을 실행하는 Mac에서 접근할 수 있어야 합니다. 그렇지 않으면 최초 연결에 성공하더라도 Producer가 메시지를 전송할 때 실패할 수 있습니다.
+
+## MySQL Consumer 스키마
+
+Flyway와 JDBC 기반 자동 마이그레이션은 사용하지 않습니다. Consumer를 시작하기 전에 [`docs/sql/mysql-schema.sql`](docs/sql/mysql-schema.sql)을 대상 데이터베이스에 수동 적용하세요.
+
+```bash
+mysql -h localhost -P 3306 -u reactive_kafka -p reactive_kafka < docs/sql/mysql-schema.sql
+```
+
+이 스크립트는 `messages`와 `outbox_events` 테이블, 멱등성 제약 조건 및 Outbox 인덱스를 생성합니다. 런타임의 Insert, 조회 및 원본 Message+Outbox 트랜잭션은 JDBC가 아니라 R2DBC MySQL 드라이버가 담당합니다. Consumer 설정의 전체 예시는 [`docs/mysql-consumer-configuration.md`](docs/mysql-consumer-configuration.md)를 참고하세요.
 
 ## 실행 및 검증
 
@@ -140,8 +158,8 @@ Kafka Producer는 `acks=all`과 Idempotence를 활성화하도록 설정되어 �
 
 ## Reactor Kafka 런타임 호환성
 
-이 프로젝트는 설계에 따라 Reactor Kafka 1.3.25를 유지합니다. Reactor Kafka 프로젝트는 개발이 중단됐으며, 이 프로젝트는 Spring Boot 4.1.0, Kafka Clients 4.2.1 및 Reactor Kafka 1.3.25 조합이 지속적인 Upstream 지원을 받는다고 주장하지 않습니다. `ReactorKafkaRuntimeCompatibilityTest`는 프로세스 내부에서 Spring Kafka Broker를 실행하고, 실제 설정으로 생성한 `KafkaSender`를 사용해 레코드를 발행한 뒤 Broker 승인 메타데이터를 검증합니다. 이 테스트는 현재 선택한 Producer 런타임 조합의 Release Gate입니다.
+이 프로젝트는 설계에 따라 Reactor Kafka 1.3.25를 유지합니다. Reactor Kafka 프로젝트는 개발이 중단됐으며, 이 프로젝트는 Spring Boot 3.5.16, Kafka Clients 3.9.2 및 Reactor Kafka 1.3.25 조합이 지속적인 Upstream 지원을 받는다고 주장하지 않습니다. `ReactorKafkaRuntimeCompatibilityTest`는 프로세스 내부에서 Spring Kafka Broker를 실행하고, 실제 설정으로 생성한 `KafkaSender`를 사용해 레코드를 발행한 뒤 Broker 승인 메타데이터를 검증합니다. 이 테스트는 현재 선택한 Producer 런타임 조합의 Release Gate입니다.
 
-## 향후 Consumer 및 Outbox 범위
+## Consumer 및 Outbox 범위
 
-향후 Consumer가 수신한 Kafka 메시지를 저장하기만 한다면 그 자체로 Outbox가 필요하지는 않습니다. 하나의 Database 상태 변경과 후속 Event 발행을 함께 보장해야 할 때 Outbox를 사용합니다. Business 상태와 Outbox 레코드를 동일한 R2DBC Transaction에서 Commit한 다음, 대기 중인 Outbox 레코드를 별도로 발행하고 Consumer에서 멱등성을 보장하는 방식으로 구성할 수 있습니다.
+Consumer는 수신한 Kafka 메시지와 Outbox 레코드를 동일한 R2DBC Transaction에서 Commit합니다. Outbox를 실제로 발행하는 Background Publisher와 Kafka Consumer 실행 흐름은 후속 작업 범위입니다.

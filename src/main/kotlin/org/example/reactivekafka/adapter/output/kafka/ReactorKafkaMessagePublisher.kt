@@ -12,6 +12,12 @@ import reactor.core.publisher.Mono
 import reactor.kafka.sender.KafkaSender
 import reactor.kafka.sender.SenderRecord
 
+/**
+ * 발행 출력 포트를 Reactor Kafka로 구현하는 출력 어댑터다.
+ *
+ * 도메인 메시지를 Kafka 레코드로 직렬화하고 브로커 확인 메타데이터를 반환하며, 전송·직렬화 실패는
+ * 애플리케이션이 처리할 수 있는 [MessagePublicationException]으로 경계를 변환한다.
+ */
 class ReactorKafkaMessagePublisher(
     private val sender: KafkaSender<String, String>,
     private val objectMapper: ObjectMapper,
@@ -19,6 +25,7 @@ class ReactorKafkaMessagePublisher(
 ) : MessagePublisher {
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    /** Kafka 비동기 전송을 수행하고 브로커가 확정한 토픽·파티션·오프셋을 반환한다. */
     override fun publish(message: Message): Mono<PublishResult> =
         Mono.defer {
             val record = SenderRecord.create(

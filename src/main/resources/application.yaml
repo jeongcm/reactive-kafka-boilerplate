@@ -4,10 +4,10 @@ server:
 spring:
   application:
     name: reactive-kafka
-  r2dbc:
-    url: ${R2DBC_URL:r2dbc:mysql://localhost:3306/reactive_kafka}
-    username: ${R2DBC_USERNAME:reactive_kafka}
-    password: ${R2DBC_PASSWORD:reactive_kafka}
+#  r2dbc:
+#    url: ${R2DBC_URL:r2dbc:mysql://localhost:3306/reactive_kafka}
+#    username: ${R2DBC_USERNAME:reactive_kafka}
+#    password: ${R2DBC_PASSWORD:reactive_kafka}
 
 app:
   kafka:

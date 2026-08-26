@@ -243,7 +243,7 @@ CREATE TABLE outbox_events (
 );
 ```
 
-Flyway는 애플리케이션 시작 시 MySQL JDBC Driver를 통해 버전이 지정된 스키마 마이그레이션을 실행한다. 런타임 데이터 접근은 R2DBC를 유지한다.
+Flyway와 JDBC 기반 자동 마이그레이션은 사용하지 않는다. Consumer를 시작하기 전에 프로젝트 루트에서 `mysql -h localhost -P 3306 -u reactive_kafka -p reactive_kafka < docs/sql/mysql-schema.sql` 명령으로 스키마를 수동 적용한다. 런타임 데이터 접근과 원본 Message+Outbox 트랜잭션은 R2DBC MySQL 드라이버만 사용한다.
 
 ## Outbox Publisher
 
