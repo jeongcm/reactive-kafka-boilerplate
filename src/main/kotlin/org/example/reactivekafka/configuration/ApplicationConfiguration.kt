@@ -8,6 +8,7 @@ import org.example.reactivekafka.application.port.output.MessagePublisher
 import org.example.reactivekafka.application.service.PublishMessageService
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.beans.factory.annotation.Qualifier
 import reactor.kafka.sender.KafkaSender
 
 /**
@@ -23,6 +24,7 @@ class ApplicationConfiguration {
     /** Reactor Kafka 구현체를 메시지 발행 출력 포트로 등록한다. */
     @Bean
     fun messagePublisher(
+        @Qualifier("kafkaSender")
         sender: KafkaSender<String, String>,
         objectMapper: ObjectMapper,
         properties: KafkaProducerProperties,

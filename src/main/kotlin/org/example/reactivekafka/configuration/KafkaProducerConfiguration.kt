@@ -2,6 +2,7 @@ package org.example.reactivekafka.configuration
 
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.common.serialization.StringSerializer
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -31,6 +32,8 @@ class KafkaProducerConfiguration {
 
     /** 애플리케이션 종료 시 닫히는 Reactor Kafka Sender를 생성한다. */
     @Bean(destroyMethod = "close")
-    fun kafkaSender(options: SenderOptions<String, String>): KafkaSender<String, String> =
+    fun kafkaSender(
+        @Qualifier("senderOptions") options: SenderOptions<String, String>,
+    ): KafkaSender<String, String> =
         KafkaSender.create(options)
 }

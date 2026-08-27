@@ -3,8 +3,14 @@ package org.example.reactivekafka.configuration
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.common.serialization.StringSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.springframework.context.annotation.AnnotationConfigApplicationContext
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.MapPropertySource
+import reactor.kafka.sender.SenderOptions
 
 class KafkaProducerConfigurationTest {
     @Test
@@ -47,5 +53,39 @@ class KafkaProducerConfigurationTest {
         }
 
         assertEquals("Kafka client ID must not be blank", error.message)
+    }
+
+    @Test
+    fun `HTTP producer sender keeps its own options when consumer transactional options coexist`() {
+        AnnotationConfigApplicationContext().use { context ->
+            context.environment.propertySources.addFirst(
+                MapPropertySource(
+                    "producer-test",
+                    mapOf(
+                        "app.kafka.producer.bootstrap-servers" to "localhost:9092",
+                        "app.kafka.producer.topic" to "reactive-messages",
+                        "app.kafka.producer.client-id" to "http-producer",
+                    ),
+                ),
+            )
+            context.register(KafkaProducerConfiguration::class.java, AdditionalSenderOptions::class.java)
+
+            context.refresh()
+
+            assertNotNull(context.getBean("kafkaSender", reactor.kafka.sender.KafkaSender::class.java))
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    class AdditionalSenderOptions {
+        @Bean("consumerSenderOptions")
+        fun consumerSenderOptions(): SenderOptions<String, String> = SenderOptions.create(
+            mapOf(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to "localhost:9092",
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG to StringSerializer::class.java,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG to StringSerializer::class.java,
+                ProducerConfig.TRANSACTIONAL_ID_CONFIG to "consumer-transaction",
+            ),
+        )
     }
 }

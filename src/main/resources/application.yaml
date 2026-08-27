@@ -1,9 +1,12 @@
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
 
 spring:
   application:
     name: reactive-kafka
+  lifecycle:
+    timeout-per-shutdown-phase: ${SHUTDOWN_PHASE_TIMEOUT:45s}
 #  r2dbc:
 #    url: ${R2DBC_URL:r2dbc:mysql://localhost:3306/reactive_kafka}
 #    username: ${R2DBC_USERNAME:reactive_kafka}
@@ -15,3 +18,18 @@ app:
       bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
       topic: ${KAFKA_TOPIC:reactive-messages}
       client-id: ${KAFKA_CLIENT_ID:reactive-kafka-producer}
+  consumer:
+    enabled: ${APP_CONSUMER_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    input-topic: ${KAFKA_INPUT_TOPIC:reactive-messages}
+    persisted-topic: ${KAFKA_PERSISTED_TOPIC:db.message}
+    dlt-topic: ${KAFKA_DLT_TOPIC:reactive-messages.DLT}
+    group-id: ${KAFKA_CONSUMER_GROUP:reactive-kafka-mysql-writer}
+    client-id: ${KAFKA_CONSUMER_CLIENT_ID:reactive-kafka-consumer}
+    transactional-id: ${KAFKA_TRANSACTIONAL_ID:}
+    retry-max-attempts: ${CONSUMER_RETRY_MAX_ATTEMPTS:3}
+    retry-initial-backoff: ${CONSUMER_RETRY_INITIAL_BACKOFF:100ms}
+    retry-max-backoff: ${CONSUMER_RETRY_MAX_BACKOFF:2s}
+    shutdown-drain-timeout: ${CONSUMER_SHUTDOWN_DRAIN_TIMEOUT:35s}
+    shutdown-cleanup-timeout: ${CONSUMER_SHUTDOWN_CLEANUP_TIMEOUT:5s}
+    shutdown-phase-timeout: ${SHUTDOWN_PHASE_TIMEOUT:45s}

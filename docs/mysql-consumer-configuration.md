@@ -8,6 +8,7 @@ Consumer의 MySQL 저장 경계를 활성화하려면 다음 설정을 모두 �
 | Spring 속성 | 환경변수 | 설명 |
 |---|---|---|
 | `app.consumer.enabled` | `APP_CONSUMER_ENABLED` | `true`일 때만 MySQL R2DBC 구성과 Consumer 저장 Bean을 활성화한다. |
+| `app.consumer.transactional-id` | `KAFKA_TRANSACTIONAL_ID` | Consumer 인스턴스별로 고유해야 하는 필수 Kafka transactional ID |
 | `app.mysql.url` | `APP_MYSQL_URL` | `r2dbc:mysql://host:port/database` 형식의 필수 R2DBC URL |
 | `app.mysql.username` | `APP_MYSQL_USERNAME` | 필수 MySQL 사용자 이름 |
 | `app.mysql.password` | `APP_MYSQL_PASSWORD` | 필수 MySQL 비밀번호 |
@@ -16,6 +17,7 @@ Consumer의 MySQL 저장 경계를 활성화하려면 다음 설정을 모두 �
 
 ```bash
 export APP_CONSUMER_ENABLED=true
+export KAFKA_TRANSACTIONAL_ID=reactive-kafka-persist-$(hostname)-1
 export APP_MYSQL_URL=r2dbc:mysql://localhost:3306/reactive_kafka
 export APP_MYSQL_USERNAME=reactive_kafka
 export APP_MYSQL_PASSWORD=reactive_kafka
@@ -33,4 +35,5 @@ mysql -h localhost -P 3306 -u reactive_kafka -p reactive_kafka < docs/sql/mysql-
 정규화한다.
 
 현재 `application.yaml`의 주석 처리된 `spring.r2dbc` 블록은 이 구성에 사용하지 않는다. MySQL 저장 구성은
-`app.mysql` 속성으로만 제공하며, Kafka Consumer 실행 흐름은 별도 후속 작업이다.
+`app.mysql` 속성으로만 제공한다. Consumer는 Kafka 레코드를 받은 뒤 원본 Message+Outbox를 저장하고, 직접 결과 발행과
+입력 offset을 별도의 Kafka 트랜잭션으로 확정한다. Outbox Background Publisher는 별도 후속 작업이다.
